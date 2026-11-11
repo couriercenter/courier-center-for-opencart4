@@ -28,8 +28,12 @@ class CourierCenterOrder extends \Opencart\System\Engine\Controller {
             foreach ($svc->getShipment($order_id) as $k => $v) {
                 $shipment[$k] = $this->ccText($v);
             }
-            $q = $this->db->query("SELECT `custom_field` FROM `" . DB_PREFIX . "order` WHERE `order_id` = '" . $order_id . "' LIMIT 1");
+            $q = $this->db->query("SELECT `custom_field`, `shipping_method` FROM `" . DB_PREFIX . "order` WHERE `order_id` = '" . $order_id . "' LIMIT 1");
             $cf = $q->num_rows ? (json_decode((string)$q->row['custom_field'], true) ?: []) : [];
+            // BOX NOW forced at checkout (ticked & locked on a BOX NOW method) but the choice never reached the order (1.1.5).
+            if ($q->num_rows && !isset($cf['cc_delivery_mode']) && empty($cf['cc_locker_id']) && $svc->boxnowForcedFor($q->row)) {
+                $cf['cc_delivery_mode'] = 'auto';
+            }
 
             $status = (string)($shipment['status_code'] ?? '');
             $status_class = '';

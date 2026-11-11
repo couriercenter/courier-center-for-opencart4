@@ -125,6 +125,10 @@ class CourierCenter extends \Opencart\System\Engine\Controller {
         $data['boxnow_shipping_methods'] = (is_array($bn) && $bn) ? $bn : ['courier_center'];
         $hm = $this->config->get($this->prefix . 'handled_shipping_methods');
         $data['handled_shipping_methods'] = is_array($hm) ? $hm : [];
+        $extra = $this->config->get($this->prefix . 'extra_active_statuses');
+        $data['extra_active_statuses'] = is_array($extra) ? array_values(array_map('strval', $extra)) : [];
+        $complete = $this->config->get('config_complete_status');
+        $data['complete_status_ids'] = is_array($complete) ? array_values(array_map('strval', $complete)) : [];
 
         // Pickup points (sub-codes) and the default point
         $points = CCPickupPoints::fromConfig($this->config);
@@ -434,7 +438,7 @@ class CourierCenter extends \Opencart\System\Engine\Controller {
                 $c['skipped_unmanaged']++;
                 continue;
             }
-            $bn = CCVoucherService::boxnowFromOrder($order);
+            $bn = $svc->boxnowForOrder($order);
             try {
                 $res = $svc->createForOrder($order, array_merge(['service_type' => 'next_day', 'mode' => 'bulk', 'pickup_point' => $point_code], $bn));
             } catch (\Throwable $e) {
@@ -546,7 +550,9 @@ class CourierCenter extends \Opencart\System\Engine\Controller {
         $q = $this->db->query("SELECT `custom_field` FROM `" . DB_PREFIX . "order` WHERE `order_id` = '" . $order_id . "' LIMIT 1");
         if ($q->num_rows) {
             $cf = json_decode((string)$q->row['custom_field'], true) ?: [];
-            unset($cf['cc_locker_id'], $cf['cc_locker_name'], $cf['cc_locker_code'], $cf['cc_delivery_mode']);
+            unset($cf['cc_locker_id'], $cf['cc_locker_name'], $cf['cc_locker_code']);
+            // «none» remembers the merchant's decision: a BOX NOW method with the locked checkbox does not bring BOX NOW back (1.1.5).
+            $cf['cc_delivery_mode'] = 'none';
             $this->db->query("UPDATE `" . DB_PREFIX . "order` SET `custom_field` = '" . $this->db->escape(json_encode($cf)) . "' WHERE `order_id` = '" . $order_id . "'");
         }
         if ($shipment) {
@@ -707,6 +713,8 @@ class CourierCenter extends \Opencart\System\Engine\Controller {
         foreach ($clean['rows'] as $row) {
             $codes[] = $row['code'];
         }
+        $extra = is_array($post[$p . 'extra_active_statuses'] ?? null) ? $post[$p . 'extra_active_statuses'] : [];
+        $post[$p . 'extra_active_statuses'] = array_values(array_unique(array_filter(array_map('intval', $extra), fn($x) => $x > 0)));
         $handled = CCVoucherService::sanitizeHandled($post[$p . 'handled_shipping_methods'] ?? [], $this->config->get($p . 'handled_shipping_methods'));
         $post[$p . 'handled_shipping_methods'] = $handled['codes'];
         if ($handled['warning'] !== '') {

@@ -215,6 +215,17 @@
               <option value="0"{% if pickup_notify == '0' %} selected{% endif %}>Όχι</option>
             </select><div class="form-text">Στέλνεται μόνο για vouchers των τελευταίων 7 ημερών· παλαιότερες αποστολές αλλάζουν status χωρίς email.</div></div>
           </div>
+          <div class="row mb-3">
+            <label class="col-sm-2 col-form-label">Και από αυτά τα status</label>
+            <div class="col-sm-10">
+              <div class="form-control p-2" style="max-width:320px; height:150px; overflow:auto;">
+                {% for os in order_statuses %}{% if os.order_status_id not in complete_status_ids %}
+                <div class="form-check"><input type="checkbox" class="form-check-input" name="shipping_courier_center_extra_active_statuses[]" value="{{ os.order_status_id|e }}" id="cc-extra-{{ os.order_status_id|e }}"{% if os.order_status_id in extra_active_statuses %} checked{% endif %}> <label class="form-check-label" for="cc-extra-{{ os.order_status_id|e }}">{{ os.name|e }}</label></div>
+                {% endif %}{% endfor %}
+              </div>
+              <div class="form-text">Το plugin παρακολουθεί και αλλάζει μόνο παραγγελίες που είναι «σε εξέλιξη»: το αρχικό status και τα «Processing Order Status» του OpenCart (System → Settings → Option). Αν ένας τρόπος πληρωμής (π.χ. κάρτα) βάζει τις παραγγελίες σε άλλο status, π.χ. «Πληρωμένη», τσεκάρετέ το εδώ: θα ενημερώνονται κι αυτές, θα αλλάζουν με την παραλαβή και θα ολοκληρώνονται με την παράδοση. Κανένα τσεκ = μόνο του OpenCart (προεπιλογή).</div>
+            </div>
+          </div>
 
           <legend class="mt-4">Αυτόματη Ολοκλήρωση &amp; Δημιουργία</legend>
           <div class="row mb-3">

@@ -79,8 +79,41 @@ class CourierCenterBoxnow extends \Opencart\System\Engine\Controller {
                 'locker_name'   => $locker_name,
             ];
         }
+        try {
+            $this->syncSessionOrder();
+        } catch (\Throwable $e) {
+            $this->log->write('Courier Center BOX NOW session order: ' . $e->getMessage());
+        }
 
         $this->response->setOutput(json_encode(['success' => true]));
+    }
+
+    /**
+     * One-page checkouts write the order when the shipping method changes, often BEFORE this AJAX arrives,
+     * and card payments confirm the order from the bank's callback without the customer's session: the order
+     * would stay without the choice. So the choice also goes straight into the session's order while it is
+     * not confirmed yet (order_status_id 0), with the same rules as a checkout editOrder (1.1.5).
+     */
+    private function syncSessionOrder(): void {
+        $order_id = (int)($this->session->data['order_id'] ?? 0);
+        if ($order_id <= 0) {
+            return;
+        }
+        $q = $this->db->query("SELECT `order_status_id`, `custom_field`, `shipping_method` FROM `" . DB_PREFIX . "order` WHERE `order_id` = '" . $order_id . "' LIMIT 1");
+        if (!$q->num_rows || (int)$q->row['order_status_id'] !== 0) {
+            return;
+        }
+        $old = json_decode((string)$q->row['custom_field'], true);
+        $old = is_array($old) ? $old : [];
+        $custom = $old;
+        foreach (['cc_delivery_mode', 'cc_locker_id', 'cc_locker_code', 'cc_locker_name'] as $k) {
+            unset($custom[$k]);
+        }
+        $sm = json_decode((string)$q->row['shipping_method'], true);
+        $custom = array_merge($custom, $this->selectionFields(['shipping_method' => is_array($sm) ? $sm : []]));
+        if ($custom !== $old) {
+            $this->db->query("UPDATE `" . DB_PREFIX . "order` SET `custom_field` = '" . $this->db->escape(json_encode($custom)) . "' WHERE `order_id` = '" . $order_id . "'");
+        }
     }
 
     public function saveToOrder(string &$route, array &$args, mixed &$output): void {

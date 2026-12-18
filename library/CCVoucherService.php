@@ -172,6 +172,9 @@ class CCVoucherService {
         if (is_array($cf) && (string)($cf['cc_delivery_mode'] ?? '') === 'none') {
             return false;
         }
+        if ((new CCOrderAdapter($order))->get_billing_country() !== 'GR') {
+            return false; // BOX NOW only in Greece (1.1.6): an order abroad stays a normal voucher
+        }
         $code = self::shippingCode($order);
         $allowed = $this->setting('boxnow_shipping_methods');
         $allowed = (is_array($allowed) && $allowed) ? array_values(array_map('strval', $allowed)) : ['courier_center'];
@@ -476,7 +479,7 @@ class CCVoucherService {
         if ($point !== null && empty($point['is_main'])) {
             $builder->use_pickup_point($point);
         }
-        foreach ([$builder->validate_settings(), $builder->validate_order()] as $check) {
+        foreach ([$builder->validate_settings(), $builder->validate_order(), $builder->validate_options($service, $boxnow)] as $check) {
             if ($check !== true) {
                 return $this->failed($order_id, $mode, 'validation', (string)$check);
             }

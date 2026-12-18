@@ -113,6 +113,12 @@ class CCOrderAdapter {
         return $c !== '' ? $c : 'GR';
     }
 
+    /** The delivery country's name as the shop stores it (e.g. "Cyprus"), else the ISO code. */
+    public function get_country_name(): string {
+        $name = html_entity_decode($this->pick('shipping_country', 'payment_country'), ENT_QUOTES, 'UTF-8');
+        return $name !== '' ? $name : $this->get_billing_country();
+    }
+
     /** The customer's checkout comment (order['comment']), as plain text. */
     public function get_customer_note(): string {
         return trim(html_entity_decode((string)($this->order['comment'] ?? ''), ENT_QUOTES, 'UTF-8'));

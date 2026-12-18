@@ -86,8 +86,14 @@ class CCShipmentBuilder {
         if (empty($postcode))              return 'Λείπει ο ΤΚ παραλήπτη.';
         if (empty($phone))                 return 'Λείπει το τηλέφωνο παραλήπτη.';
 
-        if (!preg_match('/^\d{5}$/', $postcode)) {
-            return 'Μη έγκυρος ΤΚ παραλήπτη. Πρέπει να είναι 5 ψηφία (π.χ. 12241).';
+        // Greece: 5 digits. Abroad every country has its own format (Cyprus 1065, UK SW1A2AA, Portugal
+        // 1000-001): letters, digits, space and dash only (1.1.6).
+        if ($this->is_greece()) {
+            if (!preg_match('/^\d{5}$/', $postcode)) {
+                return 'Μη έγκυρος ΤΚ παραλήπτη. Πρέπει να είναι 5 ψηφία (π.χ. 12241).';
+            }
+        } elseif (!preg_match('/^[A-Za-z0-9][A-Za-z0-9 \-]{1,11}$/', $postcode)) {
+            return 'Μη έγκυρος ΤΚ παραλήπτη για ' . $this->order->get_country_name() . '.';
         }
 
         $weight = $this->get_order_weight();
@@ -119,6 +125,35 @@ class CCShipmentBuilder {
     }
 
     /**
+     * Voucher options that exist only inside Greece (1.1.6). BOX NOW: the map and the API link are the Greek
+     * BOX NOW ones (BOX NOW Cyprus is pending). Same day: domestic only.
+     *
+     * @return true|string
+     */
+    public function validate_options(string $service_type, bool $boxnow) {
+        if ($this->is_greece()) {
+            return true;
+        }
+        if ($boxnow) {
+            return 'Το BOX NOW δεν είναι διαθέσιμο για αποστολές εξωτερικού (' . $this->order->get_country_name() . '). Πατήστε «Αφαίρεση BOX NOW» και δημιουργήστε κανονικό voucher.';
+        }
+        if ($service_type !== 'next_day') {
+            return 'Η αυθημερόν παράδοση ισχύει μόνο εντός Ελλάδας.';
+        }
+        return true;
+    }
+
+    /** Is BOX NOW possible for this ISO country code? '' = not known yet (checkout) = Greece. */
+    public static function boxnowCountry($iso): bool {
+        $iso = strtoupper(trim((string)$iso));
+        return $iso === '' || $iso === 'GR';
+    }
+
+    private function is_greece(): bool {
+        return $this->order->get_billing_country() === 'GR';
+    }
+
+    /**
      * Build the full payload for POST /api/Shipment
      *
      * @param string $service_type 'next_day' | 'same_day_3h' | 'same_day_5h'
@@ -126,7 +161,11 @@ class CCShipmentBuilder {
      * @param string $return_option 'none' | 'optional' | 'mandatory'
      */
     public function build_payload(string $service_type = 'next_day', bool $boxnow = false, string $return_option = 'none'): array {
-        if ($service_type === 'next_day' && !empty($this->settings['shipper_station'])) {
+        // The ΕΝΤΟΣ/ΕΚΤΟΣ ΠΟΛΗΣ table holds Greek postcodes: a foreign one may match (Berlin 10557 = Athens
+        // 105 57). Abroad → 211; the API routes it (e.g. DHL).
+        if (!$this->is_greece()) {
+            $basic_service = '211';
+        } elseif ($service_type === 'next_day' && !empty($this->settings['shipper_station'])) {
             $result        = CCCityScope::resolve_next_day_service(
                 $this->settings['shipper_station'],
                 $this->order->get_billing_postcode()
@@ -245,7 +284,9 @@ class CCShipmentBuilder {
 
     /** "Οδός 5, Πόλη 12345": the address as it will be sent (for the order panel). */
     public function get_consignee_address_preview(): string {
-        return trim($this->get_consignee_address() . ', ' . $this->order->get_billing_city() . ' ' . $this->order->get_billing_postcode(), ', ');
+        $preview = trim($this->get_consignee_address() . ', ' . $this->order->get_billing_city() . ' ' . $this->order->get_billing_postcode(), ', ');
+        // Abroad: the country too, so the merchant sees it before the voucher
+        return $this->is_greece() ? $preview : $preview . ', ' . $this->order->get_country_name();
     }
 
     private function build_consignee(): array {

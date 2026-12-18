@@ -43,6 +43,8 @@ class CourierCenterBoxnow extends \Opencart\System\Engine\Controller {
             'sel_locker_id'        => (string)($sel['locker_id'] ?? ''),
             'sel_locker_name'      => (string)($sel['locker_name'] ?? ''),
             'allowed_shipping_json'=> json_encode(array_values($allowed)),
+            'country_json'         => json_encode($this->sessionCountry()),
+            'country_url'          => $this->url->link('extension/couriercenter/shipping/courier_center_boxnow.country', 'language=' . $this->config->get('config_language'), true),
             'default_selected'     => ((string)$this->config->get('shipping_courier_center_boxnow_default_selected') === '1'),
         ];
 
@@ -55,6 +57,26 @@ class CourierCenterBoxnow extends \Opencart\System\Engine\Controller {
         } else {
             $output .= $html;
         }
+    }
+
+    /**
+     * AJAX from the widget: the delivery country of the checkout (ISO, '' = not chosen yet). The widget asks
+     * whenever the shipping methods are (re)drawn, i.e. after the address step: BOX NOW only in Greece (1.1.6).
+     */
+    public function country(): void {
+        $this->response->addHeader('Content-Type: application/json');
+        $this->response->setOutput(json_encode(['iso' => $this->sessionCountry()]));
+    }
+
+    /** ISO code of the checkout's delivery country from the session (shipping address, else payment), or ''. */
+    private function sessionCountry(): string {
+        foreach (['shipping_address', 'payment_address'] as $key) {
+            $iso = strtoupper(trim((string)($this->session->data[$key]['iso_code_2'] ?? '')));
+            if ($iso !== '') {
+                return $iso;
+            }
+        }
+        return '';
     }
 
     public function saveSession(): void {
@@ -220,6 +242,10 @@ class CourierCenterBoxnow extends \Opencart\System\Engine\Controller {
     private function selectionFields(array $order_data): array {
         $sel = $this->session->data['cc_boxnow'] ?? [];
         if (empty($sel['selected'])) {
+            return [];
+        }
+        // BOX NOW only in Greece (1.1.6): an order abroad gets no BOX NOW choice ('' = not known yet)
+        if (!in_array($this->sessionCountry(), ['', 'GR'], true)) {
             return [];
         }
         // Only for an order with a shipping method that offers BOX NOW (the choice may be left from another method).

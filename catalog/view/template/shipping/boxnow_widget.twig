@@ -95,7 +95,10 @@
   var SAVE_URL   = '{{ save_url }}';
   var ALLOWED_SHIPPING = {{ allowed_shipping_json }};
   var DEFAULT_SELECTED = {{ default_selected ? 'true' : 'false' }};
-  var ccToggleLocked = false;   // true όταν το BOX NOW είναι κλειδωμένο (default selection)
+  var COUNTRY_URL = '{{ country_url }}';
+  // Delivery country (ISO, '' = not chosen yet = Greece): BOX NOW only in Greece (1.1.6)
+  var COUNTRY = {{ country_json }};
+  var ccToggleLocked = false;  // true όταν το BOX NOW είναι κλειδωμένο (default selection)
   var ccProgrammatic = false;   // guard: τα προγραμματιστικά change δεν μετράνε ως ενέργεια χρήστη
   var ccLockedTimer  = null;
   var sdkLoaded  = false;
@@ -227,7 +230,7 @@
       if (!w) return;
       var box = $id('cc-bn-checkbox');
       var lbl = $id('cc-bn-toggle-label');
-      if (ccShippingIsCC()) {
+      if (ccShippingIsCC() && (COUNTRY === '' || COUNTRY === 'GR')) {
         w.style.display = '';
         // Default selection (v1.3.9): προ-τσεκάρισμα + κλείδωμα του toggle
         if (DEFAULT_SELECTED && box) {
@@ -252,16 +255,24 @@
         }
       }
     }
+    // The session's delivery country changes with the address step: ask again on every refresh.
+    function ccFetchCountry() {
+      fetch(COUNTRY_URL, { credentials:'include' }).then(function(r) { return r.json(); }).then(function(j) {
+        var iso = String((j && j.iso) || '').toUpperCase();
+        if (iso !== COUNTRY) { COUNTRY = iso; ccUpdateVisibility(); }
+      }).catch(function(){});
+    }
+    function ccRefresh() { ccUpdateVisibility(); ccFetchCountry(); }
     // Initial state + re-check whenever the confirm block reloads (which happens
-    // right after the shipping/payment method changes).
+    // right after the shipping address / shipping / payment method changes).
     ccUpdateVisibility();
     var confirmEl = $id('checkout-confirm');
     if (confirmEl && window.MutationObserver) {
-      new MutationObserver(function() { ccUpdateVisibility(); }).observe(confirmEl, { childList: true });
+      new MutationObserver(function() { ccRefresh(); }).observe(confirmEl, { childList: true });
     }
     document.addEventListener('click', function(e) {
       if (e.target.closest && e.target.closest('#checkout-shipping-method, #modal-shipping')) {
-        setTimeout(ccUpdateVisibility, 450);
+        setTimeout(ccRefresh, 450);
       }
     });
 

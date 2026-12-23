@@ -1,5 +1,13 @@
 <div id="cc-boxnow-wrap" style="display:none;">
-  <div id="cc-bn-widget" class="cc-bn-box">
+  <div id="cc-delivery-options">
+  <div id="cc-st-widget" class="cc-bn-box" style="display:none;">
+    <label class="cc-bn-toggle">
+      <input type="checkbox" id="cc-st-checkbox"{% if sel_station %} checked{% endif %}>
+      <span class="cc-bn-toggle-text"><strong>🏪 Παραλαβή από κατάστημα Courier Center</strong><br><small>Θα το παραλάβεις από το κατάστημα που εξυπηρετεί τον ΤΚ σου</small></span>
+    </label>
+  </div>
+  <div id="cc-bn-widget" class="cc-bn-box" style="display:none;">
+    <input type="hidden" id="cc_boxnow_locker_country" value="{{ sel_locker_country }}">
     <input type="hidden" id="cc_boxnow_locker_id" value="{{ sel_locker_id }}">
     <input type="hidden" id="cc_boxnow_locker_code" value="">
     <input type="hidden" id="cc_boxnow_locker_name" value="{{ sel_locker_name }}">
@@ -14,7 +22,7 @@
     <div id="cc-bn-options" class="cc-bn-options{% if sel_selected %} cc-visible{% endif %}">
 
       <div id="cc-bn-mode-select" class="cc-bn-mode-select{% if not sel_mode %} cc-visible{% endif %}">
-        <p class="cc-bn-mode-label">Πώς θέλεις να παραλάβεις;</p>
+        <p class="cc-bn-mode-label" id="cc-bn-mode-label">Πώς θέλεις να παραλάβεις;</p>
         <div class="cc-bn-mode-buttons">
           <button type="button" id="cc-bn-auto-btn" class="cc-bn-btn">
             <strong>Αυτόματη εύρεση</strong>
@@ -40,6 +48,7 @@
       </div>
 
     </div>
+  </div>
   </div>
 
   <div id="cc-bn-overlay">
@@ -96,8 +105,12 @@
   var ALLOWED_SHIPPING = {{ allowed_shipping_json }};
   var DEFAULT_SELECTED = {{ default_selected ? 'true' : 'false' }};
   var COUNTRY_URL = '{{ country_url }}';
-  // Delivery country (ISO, '' = not chosen yet = Greece): BOX NOW only in Greece (1.1.6)
+  // Delivery country (ISO, '' = not chosen yet = Greece). BOX NOW: Greece, and Cyprus when the shop turned it on.
   var COUNTRY = {{ country_json }};
+  var BOXNOW_ON = {{ boxnow_on ? 'true' : 'false' }};
+  var BOXNOW_COUNTRIES = {{ boxnow_countries|json_encode }};
+  var STATION_ON = {{ station_on ? 'true' : 'false' }};
+  var HANDLED = {{ handled_shipping|json_encode }}; // methods the extension manages, [] = all
   var ccToggleLocked = false;  // true όταν το BOX NOW είναι κλειδωμένο (default selection)
   var ccProgrammatic = false;   // guard: τα προγραμματιστικά change δεν μετράνε ως ενέργεια χρήστη
   var ccLockedTimer  = null;
@@ -111,6 +124,7 @@
       setVal('cc_boxnow_locker_id',   selected.boxnowLockerId || '');
       setVal('cc_boxnow_locker_code', selected.boxnowLockerId || '');
       setVal('cc_boxnow_locker_name', selected.boxnowLockerAddressLine1 || '');
+      setVal('cc_boxnow_locker_country', mapCountry());
       var nameEl = document.getElementById('cc-bn-selected-name');
       if (nameEl) nameEl.textContent = selected.boxnowLockerAddressLine1 || '';
       closeModal();
@@ -126,10 +140,12 @@
   function hide(id) { var e = $id(id); if (e) e.classList.remove('cc-visible'); }
 
   function syncSession() {
-    var checked = $id('cc-bn-checkbox') && $id('cc-bn-checkbox').checked;
+    var bn = $id('cc-bn-checkbox'), st = $id('cc-st-checkbox');
+    var boxnow = !!(bn && bn.checked), station = !boxnow && !!(st && st.checked);
     var body = new URLSearchParams();
-    body.append('selected', checked ? '1' : '');
-    body.append('delivery_mode', getVal('cc_boxnow_delivery_mode'));
+    body.append('selected', boxnow || station ? '1' : '');
+    body.append('delivery_mode', station ? 'station' : getVal('cc_boxnow_delivery_mode'));
+    body.append('locker_country', getVal('cc_boxnow_locker_country'));
     body.append('locker_id',   getVal('cc_boxnow_locker_id'));
     body.append('locker_code', getVal('cc_boxnow_locker_code'));
     body.append('locker_name', getVal('cc_boxnow_locker_name'));
@@ -144,14 +160,14 @@
   function freshMap() { var m = $id('boxnowmap'); if (m) { var n = document.createElement('div'); n.id = 'boxnowmap'; m.parentNode.replaceChild(n, m); } }
 
   function loadSdk(cb) {
-    var existing = document.querySelector('script[src*="widget-cdn.boxnow.gr"]');
+    var existing = document.querySelector('script[src*="widget-cdn.boxnow."]');
     if (existing) existing.remove();
     sdkLoaded = false;
     var s = document.createElement('script');
-    s.src = 'https://widget-cdn.boxnow.gr/map-widget/client/v5.js';
+    s.src = 'https://widget-cdn.boxnow.' + mapCountry().toLowerCase() + '/map-widget/client/v5.js';
     s.async = false;
     s.onload = function() { sdkLoaded = true; if (cb) cb(); };
-    s.onerror = function() { showError('Ο χάρτης δεν είναι διαθέσιμος αυτή τη στιγμή. Δοκίμασε την «Αυτόματη εύρεση».'); closeModal(); show('cc-bn-mode-select'); };
+    s.onerror = function() { showError('Ο χάρτης δεν είναι διαθέσιμος αυτή τη στιγμή. ' + (mapCountry() === 'CY' ? 'Δοκίμασε ξανά σε λίγο.' : 'Δοκίμασε την «Αυτόματη εύρεση».')); closeModal(); show('cc-bn-mode-select'); };
     document.head.appendChild(s);
   }
 
@@ -167,8 +183,39 @@
   function resetOptions() {
     closeModal(); freshMap();
     setVal('cc_boxnow_locker_id',''); setVal('cc_boxnow_locker_code','');
-    setVal('cc_boxnow_locker_name',''); setVal('cc_boxnow_delivery_mode','');
+    setVal('cc_boxnow_locker_name',''); setVal('cc_boxnow_locker_country',''); setVal('cc_boxnow_delivery_mode','');
     hide('cc-bn-auto-confirm'); hide('cc-bn-selected-info'); show('cc-bn-mode-select');
+  }
+
+  function shippingCode() {
+    var el = $id('input-shipping-code');
+    var code = el ? String(el.value || '') : '';
+    if (!code) {
+      var radio = document.querySelector('input[name="shipping_method"]:checked');
+      code = radio ? String(radio.value || '') : '';
+    }
+    return code.split('.')[0]; // "courier_center.courier_center" → "courier_center"
+  }
+  function mapCountry() { return COUNTRY === 'CY' ? 'CY' : 'GR'; }
+  // Cyprus has its own map and no «Αυτόματη εύρεση»; a choice made for the other country is dropped.
+  function applyCountry() {
+    var cy = mapCountry() === 'CY', auto = $id('cc-bn-auto-btn'), label = $id('cc-bn-mode-label'), mode = getVal('cc_boxnow_delivery_mode');
+    if (auto) auto.style.display = cy ? 'none' : '';
+    if (label) label.textContent = cy ? 'Διάλεξε locker από τον χάρτη. Χρειάζεται κυπριακό κινητό.' : 'Πώς θέλεις να παραλάβεις;';
+    var otherLocker = getVal('cc_boxnow_locker_id') !== '' && (getVal('cc_boxnow_locker_country') || 'GR') !== mapCountry();
+    if (otherLocker || (cy && mode === 'auto')) { resetOptions(); syncSession(); }
+  }
+  // Pickup from a Courier Center station: Greece, a method the extension manages, not together with BOX NOW.
+  // Returns true when it had to drop the customer's choice.
+  function updateStation() {
+    var box = $id('cc-st-widget'), st = $id('cc-st-checkbox'), bn = $id('cc-bn-checkbox'), code = shippingCode();
+    if (!box || !st) return false;
+    var ok = STATION_ON && code !== '' && code !== 'pickup' && (!HANDLED.length || HANDLED.indexOf(code) !== -1)
+      && (COUNTRY === '' || COUNTRY === 'GR') && !(bn && bn.checked);
+    box.style.display = ok ? '' : 'none';
+    if (ok || !st.checked) return false;
+    st.checked = false;
+    return true;
   }
 
   function clearError() {
@@ -192,25 +239,17 @@
     if (!wrap) return;
 
     // Relocate the widget under the shipping-method block; move modal to <body>.
-    var widget = $id('cc-bn-widget');
+    var holder = $id('cc-delivery-options');
     var overlay = $id('cc-bn-overlay');
     var anchor = $id('checkout-shipping-method') || $id('checkout-payment-method');
-    if (widget && anchor) { anchor.parentNode.insertBefore(widget, anchor.nextSibling); }
+    if (holder && anchor) { anchor.parentNode.insertBefore(holder, anchor.nextSibling); }
     if (overlay) { document.body.appendChild(overlay); }
     wrap.style.display = '';
 
     // ── Show BOX NOW only when "Courier Center" shipping is selected (v1.3.8) ──
     function ccShippingIsCC() {
-      if (!ALLOWED_SHIPPING || !ALLOWED_SHIPPING.length) return false;
-      var el = $id('input-shipping-code');
-      var code = el ? String(el.value || '') : '';
-      if (!code) {
-        var radio = document.querySelector('input[name="shipping_method"]:checked');
-        code = radio ? String(radio.value || '') : '';
-      }
-      if (!code) return false;
-      var prefix = code.split('.')[0]; // "courier_center.courier_center" → "courier_center"
-      return ALLOWED_SHIPPING.indexOf(prefix) !== -1;
+      var code = shippingCode();
+      return code !== '' && ALLOWED_SHIPPING.indexOf(code) !== -1;
     }
     function ccShowLockedNotice() {
       // Prefer the (relocated) visible widget so the notice shows next to the toggle.
@@ -228,9 +267,10 @@
     function ccUpdateVisibility() {
       var w = $id('cc-bn-widget');
       if (!w) return;
+      applyCountry();
       var box = $id('cc-bn-checkbox');
       var lbl = $id('cc-bn-toggle-label');
-      if (ccShippingIsCC() && (COUNTRY === '' || COUNTRY === 'GR')) {
+      if (BOXNOW_ON && ccShippingIsCC() && BOXNOW_COUNTRIES.indexOf(COUNTRY) !== -1) {
         w.style.display = '';
         // Default selection (v1.3.9): προ-τσεκάρισμα + κλείδωμα του toggle
         if (DEFAULT_SELECTED && box) {
@@ -254,6 +294,7 @@
           ccProgrammatic = false;
         }
       }
+      if (updateStation()) syncSession();
     }
     // The session's delivery country changes with the address step: ask again on every refresh.
     function ccFetchCountry() {
@@ -287,8 +328,10 @@
       }
       if (this.checked) { show('cc-bn-options'); }
       else { hide('cc-bn-options'); resetOptions(); }
-      clearError(); syncSession();
+      updateStation(); clearError(); syncSession();
     });
+    var stationBox = $id('cc-st-checkbox');
+    if (stationBox) stationBox.addEventListener('change', syncSession);
 
     // Auto
     var autoBtn = $id('cc-bn-auto-btn');
@@ -328,7 +371,7 @@
     document.addEventListener('click', function(e) {
       var btn = e.target.closest && e.target.closest('#button-confirm');
       if (!btn) return;
-      if (!cb || !cb.checked) return;
+      if (!cb || !cb.checked || mapCountry() === 'CY') return; // Cyprus: no «auto», the order shows that the locker is missing
       var mode = getVal('cc_boxnow_delivery_mode');
       if (!mode || (mode === 'pick' && !getVal('cc_boxnow_locker_id'))) {
         setVal('cc_boxnow_delivery_mode', 'auto');

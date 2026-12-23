@@ -37,7 +37,7 @@ class CourierCenterAutocreate extends \Opencart\System\Engine\Controller {
                 $svc->history()->add($order_id, '⚠️ Αυτόματη δημιουργία voucher παραλείφθηκε: η μέθοδος αποστολής δεν διαχειρίζεται από το plugin.');
                 return;
             }
-            $res = $svc->createForOrder($order, array_merge(['service_type' => 'next_day', 'mode' => 'auto'], $svc->boxnowForOrder($order)));
+            $res = $svc->createForOrder($order, array_merge(['service_type' => 'next_day', 'mode' => 'auto'], $svc->deliveryForOrder($order)));
             if (empty($res['success']) && ($res['stage'] ?? '') !== 'exists') {
                 $prefix = in_array($res['stage'] ?? '', ['api', 'busy'], true) ? '❌ Αυτόματη δημιουργία voucher απέτυχε: ' : '⚠️ Αυτόματη δημιουργία voucher παραλείφθηκε: ';
                 $svc->history()->add($order_id, $prefix . ($res['error'] ?? 'Άγνωστο σφάλμα'));

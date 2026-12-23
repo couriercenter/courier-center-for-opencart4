@@ -66,9 +66,11 @@ class CourierCenterOrder extends \Opencart\System\Engine\Controller {
             $this->load->model('sale/order');
             $order = $this->model_sale_order->getOrder($order_id);
             $consignee = '';
+            $delivery_country = 'GR';
             if ($order) {
                 // The address exactly as the voucher will carry it (with the separate street number, if configured).
                 $a = new CCOrderAdapter($order);
+                $delivery_country = $a->get_billing_country();
                 $b = new \Opencart\Extension\Couriercenter\Library\CCShipmentBuilder($a, $this->ccService()->builderSettings());
                 $consignee = trim($a->get_billing_first_name() . ' ' . $a->get_billing_last_name()) . ', ' . $b->get_consignee_address_preview() . ' · ' . $a->get_billing_phone();
             }
@@ -93,7 +95,10 @@ class CourierCenterOrder extends \Opencart\System\Engine\Controller {
                 'locker_id'           => $this->ccText($cf['cc_locker_id'] ?? ''),
                 'locker_code'         => $this->ccText($cf['cc_locker_code'] ?? ''),
                 'locker_name'         => $this->ccText($cf['cc_locker_name'] ?? ''),
+                'locker_country'      => $this->ccText($cf['cc_locker_country'] ?? ''),
                 'delivery_mode'       => (string)($cf['cc_delivery_mode'] ?? ''),
+                'delivery_country'    => $delivery_country,
+                'at_station'          => $svc->stationForOrder(['custom_field' => $cf], $shipment),
                 'has_points'          => $points->hasSubs(),
                 'point_options'       => $point_options,
                 'selected_point'      => $selected,

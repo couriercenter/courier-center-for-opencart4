@@ -147,11 +147,64 @@ class CCVoucherService {
             return [];
         }
         return [
-            'boxnow'      => true,
-            'locker_id'   => $locker_id,
-            'locker_code' => (string)($cf['cc_locker_code'] ?? ''),
-            'locker_name' => (string)($cf['cc_locker_name'] ?? ''),
+            'boxnow'         => true,
+            'locker_id'      => $locker_id,
+            'locker_code'    => (string)($cf['cc_locker_code'] ?? ''),
+            'locker_name'    => (string)($cf['cc_locker_name'] ?? ''),
+            'locker_country' => (string)($cf['cc_locker_country'] ?? ''),
         ];
+    }
+
+    /**
+     * Is a delivery choice offered at checkout for this country? $mode «station» = pickup from a Courier Center
+     * station, anything else = BOX NOW. $iso '' = not known yet = Greece.
+     */
+    public function checkoutOffers($mode, $iso) {
+        $iso = strtoupper(trim((string)$iso));
+        if ((string)$mode === 'station') {
+            return (string)$this->setting('station_checkout') === '1' && in_array($iso, ['', 'GR'], true);
+        }
+        return in_array($iso, ['', 'GR'], true) || ($iso === 'CY' && (string)$this->setting('boxnow_cyprus') === '1');
+    }
+
+    /**
+     * Shipping methods (codes) with this delivery choice: BOX NOW = the merchant's BOX NOW list, station = the
+     * methods the extension manages (empty setting = all, so the given one), never the shop's own «pickup».
+     */
+    public function checkoutMethods($mode, $shipping_code) {
+        if ((string)$mode === 'station') {
+            $handled = $this->handledMethods();
+            return array_values(array_diff($handled ? $handled : [explode('.', (string)$shipping_code)[0]], ['', 'pickup']));
+        }
+        $allowed = $this->setting('boxnow_shipping_methods');
+        return (is_array($allowed) && $allowed) ? array_values(array_map('strval', $allowed)) : ['courier_center'];
+    }
+
+    /**
+     * Pickup from a Courier Center station: what the last (voided) voucher had, else the customer's choice.
+     * @param array|null $shipment the cc_shipments row, null = look it up
+     */
+    public function stationForOrder(array $order, $shipment = null) {
+        if ($shipment === null) {
+            $shipment = $this->getShipment((int)($order['order_id'] ?? 0));
+        }
+        if (!empty($shipment['voucher_number'])) {
+            return !empty($shipment['is_station']);
+        }
+        $cf = $order['custom_field'] ?? [];
+        if (!is_array($cf)) {
+            $cf = json_decode((string)$cf, true);
+        }
+        return is_array($cf) && (string)($cf['cc_delivery_mode'] ?? '') === 'station';
+    }
+
+    /** createForOrder() options of the order's delivery choice: BOX NOW, station or none (automatic and bulk vouchers). */
+    public function deliveryForOrder(array $order, $shipment = null) {
+        $bn = $this->boxnowForOrder($order);
+        if ($bn) {
+            return $bn;
+        }
+        return $this->stationForOrder($order, $shipment) ? ['at_station' => true] : [];
     }
 
     /**
@@ -169,16 +222,14 @@ class CCVoucherService {
         if (!is_array($cf)) {
             $cf = json_decode((string)$cf, true);
         }
-        if (is_array($cf) && (string)($cf['cc_delivery_mode'] ?? '') === 'none') {
+        if (is_array($cf) && in_array((string)($cf['cc_delivery_mode'] ?? ''), ['none', 'station'], true)) {
             return false;
         }
-        if ((new CCOrderAdapter($order))->get_billing_country() !== 'GR') {
-            return false; // BOX NOW only in Greece (1.1.6): an order abroad stays a normal voucher
+        if (!$this->checkoutOffers('boxnow', (new CCOrderAdapter($order))->get_billing_country())) {
+            return false; // no BOX NOW at checkout for this country: the order stays a normal voucher
         }
         $code = self::shippingCode($order);
-        $allowed = $this->setting('boxnow_shipping_methods');
-        $allowed = (is_array($allowed) && $allowed) ? array_values(array_map('strval', $allowed)) : ['courier_center'];
-        return $code !== '' && in_array($code, $allowed, true);
+        return $code !== '' && in_array($code, $this->checkoutMethods('boxnow', $code), true);
     }
 
     /** The order's BOX NOW choice (boxnowFromOrder), else «Αυτόματη εύρεση» when BOX NOW was forced at checkout. */
@@ -255,6 +306,7 @@ class CCVoucherService {
             $set[] = '`' . $col . "` = '" . $this->db->escape((string)($d[$col] ?? $default)) . "'";
         }
         $set[] = "`is_boxnow` = '" . (!empty($d['is_boxnow']) ? 1 : 0) . "'";
+        $set[] = "`is_station` = '" . (!empty($d['is_station']) ? 1 : 0) . "'";
         $set[] = "`is_voided` = '0'";
         $set[] = "`is_final` = '0'";
         $set[] = "`status_code` = ''";
@@ -415,6 +467,7 @@ class CCVoucherService {
      * Create a voucher for one order.
      * @param array $order OpenCart getOrder() row (admin or catalog model, OpenCart 3 or 4)
      * @param array $opts  service_type, parcel_count, return_option, boxnow, locker_id, locker_code, locker_name,
+     *                     locker_country ('' = Greece), at_station (pickup from a Courier Center station),
      *                     pickup_point ('' = default point),
      *                     mode: 'manual' (order panel, default) | 'bulk' | 'auto' (status-change event)
      * @return array ['success'=>true,'voucher','tracking','return_awb','parcel_id','pickup_point']
@@ -459,6 +512,8 @@ class CCVoucherService {
         $locker_id = trim((string)($opts['locker_id'] ?? ''));
         $locker_code = trim((string)($opts['locker_code'] ?? ''));
         $locker_name = trim((string)($opts['locker_name'] ?? ''));
+        $locker_country = strtoupper(trim((string)($opts['locker_country'] ?? '')));
+        $at_station = !empty($opts['at_station']);
         $mode = (string)($opts['mode'] ?? 'manual');
 
         $points = $this->points();
@@ -479,13 +534,13 @@ class CCVoucherService {
         if ($point !== null && empty($point['is_main'])) {
             $builder->use_pickup_point($point);
         }
-        foreach ([$builder->validate_settings(), $builder->validate_order(), $builder->validate_options($service, $boxnow)] as $check) {
+        foreach ([$builder->validate_settings(), $builder->validate_order(), $builder->validate_options($service, $boxnow, $at_station, $locker_id, $locker_country)] as $check) {
             if ($check !== true) {
                 return $this->failed($order_id, $mode, 'validation', (string)$check);
             }
         }
 
-        $payload = $builder->build_payload($service, $boxnow, $return_option);
+        $payload = $builder->build_payload($service, $boxnow, $return_option, $at_station);
         if ($boxnow && $locker_id !== '') {
             $payload['LockerDeliveryInfo'] = ['Prefix' => 'ATH', 'Code' => $locker_id];
         }
@@ -544,7 +599,7 @@ class CCVoucherService {
         $requestor = $builder->requestor_account();
         $this->saveShipment($order_id, [
             'voucher_number' => $voucher, 'tracking_number' => $tracking, 'service_type' => $service,
-            'return_option' => $return_option, 'return_awb' => $return_awb, 'is_boxnow' => $boxnow ? 1 : 0,
+            'return_option' => $return_option, 'return_awb' => $return_awb, 'is_boxnow' => $boxnow ? 1 : 0, 'is_station' => $at_station ? 1 : 0,
             'locker_id' => $locker_id, 'locker_code' => $locker_code, 'locker_name' => $locker_name,
             'pickup_point' => $shipper, 'requestor_account' => $requestor, 'boxnow_parcel_id' => $parcel_id,
         ]);
@@ -553,10 +608,10 @@ class CCVoucherService {
             $note_extra .= ' | Σημείο: ' . CCPickupPoints::label($point) . ($requestor !== $shipper ? ' — Χρέωση: ' . $requestor : '');
         }
         if ($mode === 'auto') {
-            $note = '🤖 Αυτόματη δημιουργία voucher (αλλαγή status): ' . $voucher . ' | Υπηρεσία: ' . self::serviceLabel($service) . ($boxnow ? ' + BOX NOW' : '');
+            $note = '🤖 Αυτόματη δημιουργία voucher (αλλαγή status): ' . $voucher . ' | Υπηρεσία: ' . self::serviceLabel($service) . ($boxnow ? ' + BOX NOW' : '') . ($at_station ? ' + Παραλαβή από κατάστημα' : '');
         } else {
             $note = '✅ Courier Center voucher: ' . $voucher . ' | Υπηρεσία: ' . self::serviceLabel($service)
-                . ($boxnow ? ' + BOX NOW' : '') . ($return_option !== 'none' ? ' + Επιστροφικό' : '');
+                . ($boxnow ? ' + BOX NOW' : '') . ($at_station ? ' + Παραλαβή από κατάστημα' : '') . ($return_option !== 'none' ? ' + Επιστροφικό' : '');
             if ($return_awb !== '') {
                 $note .= ' | Return AWB: ' . $return_awb;
             }

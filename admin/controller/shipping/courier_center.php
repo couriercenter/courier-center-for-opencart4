@@ -78,7 +78,7 @@ class CourierCenter extends \Opencart\System\Engine\Controller {
             'status', 'user_alias', 'billing_account',
             'shipper_name', 'shipper_address', 'shipper_postcode', 'shipper_city', 'shipper_phone',
             'tracking_url', 'email_tracking_enabled',
-            'boxnow_enabled', 'boxnow_default_selected', 'print_template', 'print_template_boxnow', 'auto_complete_status_id', 'auto_complete_notify',
+            'boxnow_enabled', 'boxnow_default_selected', 'boxnow_cyprus', 'station_checkout', 'print_template', 'print_template_boxnow', 'auto_complete_status_id', 'auto_complete_notify',
             'pickup_status_id', 'pickup_notify',
             'street_number_field', 'pseudo_cron',
             'auto_create_enabled', 'auto_create_status_id',
@@ -333,6 +333,8 @@ class CourierCenter extends \Opencart\System\Engine\Controller {
                 'locker_id'     => $this->ccText($p['locker_id'] ?? ''),
                 'locker_code'   => $this->ccText($p['locker_code'] ?? ''),
                 'locker_name'   => $this->ccText($p['locker_name'] ?? ''),
+                'locker_country' => (string)($p['locker_country'] ?? ''),
+                'at_station'    => !empty($p['at_station']),
                 'pickup_point'  => trim($this->ccText($p['pickup_point'] ?? '')),
                 'mode'          => 'manual',
             ]);
@@ -389,7 +391,7 @@ class CourierCenter extends \Opencart\System\Engine\Controller {
             'cc_locker_id'     => $id,
             'cc_locker_code'   => $code !== '' ? $code : $id,
             'cc_locker_name'   => mb_substr(trim($this->ccText($post['locker_name'] ?? '')), 0, 255),
-        ];
+        ] + (($post['locker_country'] ?? '') === 'CY' ? ['cc_locker_country' => 'CY'] : []);
     }
 
     /** Write the locker into the order's custom_field; returns the previous choice for the history note. */
@@ -400,11 +402,12 @@ class CourierCenter extends \Opencart\System\Engine\Controller {
         if ($old === '') {
             $old = ($cf['cc_delivery_mode'] ?? '') === 'auto' ? 'Αυτόματη εύρεση' : '—';
         }
+        unset($cf['cc_locker_country']);
         $this->db->query("UPDATE `" . DB_PREFIX . "order` SET `custom_field` = '" . $this->db->escape(json_encode(array_merge($cf, $locker))) . "' WHERE `order_id` = '" . $order_id . "'");
         return $old;
     }
 
-    /** Bulk create (Next Day): BOX NOW is detected per order from its checkout choice. POST order_ids, pickup_point. */
+    /** Bulk create (Next Day): BOX NOW / station pickup is taken per order from its checkout choice. POST order_ids, pickup_point. */
     public function bulkCreate(): void {
         @set_time_limit(0);
         if (!$this->ccCanModify()) {
@@ -438,15 +441,15 @@ class CourierCenter extends \Opencart\System\Engine\Controller {
                 $c['skipped_unmanaged']++;
                 continue;
             }
-            $bn = $svc->boxnowForOrder($order);
+            $delivery = $svc->deliveryForOrder($order);
             try {
-                $res = $svc->createForOrder($order, array_merge(['service_type' => 'next_day', 'mode' => 'bulk', 'pickup_point' => $point_code], $bn));
+                $res = $svc->createForOrder($order, array_merge(['service_type' => 'next_day', 'mode' => 'bulk', 'pickup_point' => $point_code], $delivery));
             } catch (\Throwable $e) {
                 $res = ['success' => false, 'error' => $e->getMessage()];
             }
             if (!empty($res['success'])) {
                 $c['success']++;
-                if ($bn) {
+                if (!empty($delivery['boxnow'])) {
                     $c['boxnow']++;
                 }
             } elseif (($res['stage'] ?? '') === 'exists') {
@@ -550,7 +553,7 @@ class CourierCenter extends \Opencart\System\Engine\Controller {
         $q = $this->db->query("SELECT `custom_field` FROM `" . DB_PREFIX . "order` WHERE `order_id` = '" . $order_id . "' LIMIT 1");
         if ($q->num_rows) {
             $cf = json_decode((string)$q->row['custom_field'], true) ?: [];
-            unset($cf['cc_locker_id'], $cf['cc_locker_name'], $cf['cc_locker_code']);
+            unset($cf['cc_locker_id'], $cf['cc_locker_name'], $cf['cc_locker_code'], $cf['cc_locker_country']);
             // «none» remembers the merchant's decision: a BOX NOW method with the locked checkbox does not bring BOX NOW back (1.1.5).
             $cf['cc_delivery_mode'] = 'none';
             $this->db->query("UPDATE `" . DB_PREFIX . "order` SET `custom_field` = '" . $this->db->escape(json_encode($cf)) . "' WHERE `order_id` = '" . $order_id . "'");

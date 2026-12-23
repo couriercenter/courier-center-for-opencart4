@@ -125,16 +125,35 @@ class CCShipmentBuilder {
     }
 
     /**
-     * Voucher options that exist only inside Greece (1.1.6). BOX NOW: the map and the API link are the Greek
-     * BOX NOW ones (BOX NOW Cyprus is pending). Same day: domestic only.
+     * Voucher options per delivery country. BOX NOW: Greece and Cyprus (Cyprus only with a locker from the map
+     * and a Cypriot mobile). Same day and pickup from a Courier Center station: only inside Greece.
      *
+     * @param string $locker_country country of the chosen locker; '' = Greece (orders before 1.2.0)
      * @return true|string
      */
-    public function validate_options(string $service_type, bool $boxnow) {
+    public function validate_options(string $service_type, bool $boxnow, bool $at_station = false, string $locker_id = '', string $locker_country = '') {
+        $country = $this->order->get_billing_country();
+        if ($boxnow && $at_station) {
+            return 'Διάλεξε ένα από τα δύο: BOX NOW Locker ή παραλαβή από κατάστημα.';
+        }
+        if ($boxnow && in_array($country, self::BOXNOW_COUNTRIES, true)) {
+            if ($locker_id !== '' && ($locker_country !== '' ? $locker_country : 'GR') !== $country) {
+                return 'Το BOX NOW locker της παραγγελίας δεν είναι στη χώρα παράδοσης (' . $this->order->get_country_name() . '). Διάλεξε ξανά locker από τον χάρτη.';
+            }
+            if ($country === 'CY' && $locker_id === '') {
+                return 'Για BOX NOW στην Κύπρο διάλεξε locker από τον χάρτη. Η «Αυτόματη εύρεση» ισχύει μόνο για Ελλάδα.';
+            }
+            if ($country === 'CY' && self::cyprusMobile($this->order->get_billing_phone()) === '') {
+                return 'Για BOX NOW στην Κύπρο χρειάζεται κυπριακό κινητό παραλήπτη (π.χ. 99123456).';
+            }
+        }
         if ($this->is_greece()) {
             return true;
         }
-        if ($boxnow) {
+        if ($at_station) {
+            return 'Η παραλαβή από κατάστημα Courier Center ισχύει μόνο εντός Ελλάδας.';
+        }
+        if ($boxnow && !in_array($country, self::BOXNOW_COUNTRIES, true)) {
             return 'Το BOX NOW δεν είναι διαθέσιμο για αποστολές εξωτερικού (' . $this->order->get_country_name() . '). Πατήστε «Αφαίρεση BOX NOW» και δημιουργήστε κανονικό voucher.';
         }
         if ($service_type !== 'next_day') {
@@ -143,10 +162,16 @@ class CCShipmentBuilder {
         return true;
     }
 
-    /** Is BOX NOW possible for this ISO country code? '' = not known yet (checkout) = Greece. */
-    public static function boxnowCountry($iso): bool {
-        $iso = strtoupper(trim((string)$iso));
-        return $iso === '' || $iso === 'GR';
+    /** Countries with BOX NOW lockers that the API accepts. */
+    const BOXNOW_COUNTRIES = ['GR', 'CY'];
+
+    /** Cypriot mobile as the API wants it (35799123456), or '' when it is not one. */
+    public static function cyprusMobile($phone): string {
+        $digits = (string)preg_replace('/^00/', '', (string)preg_replace('/\D+/', '', (string)$phone));
+        if (strlen($digits) === 11 && strpos($digits, '357') === 0) {
+            $digits = substr($digits, 3);
+        }
+        return preg_match('/^9\d{7}$/', $digits) ? '357' . $digits : '';
     }
 
     private function is_greece(): bool {
@@ -159,8 +184,9 @@ class CCShipmentBuilder {
      * @param string $service_type 'next_day' | 'same_day_3h' | 'same_day_5h'
      * @param bool   $boxnow       Whether to use BOX NOW locker delivery
      * @param string $return_option 'none' | 'optional' | 'mandatory'
+     * @param bool   $at_station   Pickup from a Courier Center station (the API finds it from the postcode)
      */
-    public function build_payload(string $service_type = 'next_day', bool $boxnow = false, string $return_option = 'none'): array {
+    public function build_payload(string $service_type = 'next_day', bool $boxnow = false, string $return_option = 'none', bool $at_station = false): array {
         // The ΕΝΤΟΣ/ΕΚΤΟΣ ΠΟΛΗΣ table holds Greek postcodes: a foreign one may match (Berlin 10557 = Athens
         // 105 57). Abroad → 211; the API routes it (e.g. DHL).
         if (!$this->is_greece()) {
@@ -215,6 +241,11 @@ class CCShipmentBuilder {
         if ($boxnow) {
             // BOX NOW: locker code would come from order meta / session data
             $payload['LockerDeliveryInfo'] = ['Prefix' => 'BOXNOW'];
+            if ($payload['Consignee']['Country'] === 'CY') {
+                $payload['Consignee']['Mobile1'] = self::cyprusMobile($payload['Consignee']['Mobile1']) ?: $payload['Consignee']['Mobile1'];
+            }
+        } elseif ($at_station) {
+            $payload['IsDeliveryAtStation'] = true;
         }
 
         if ($return_option === 'mandatory') {

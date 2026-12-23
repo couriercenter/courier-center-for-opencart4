@@ -175,6 +175,23 @@
             </select><div class="form-text">Σε ποιες μεθόδους αποστολής εμφανίζεται το BOX NOW widget. Ctrl για πολλαπλή επιλογή.</div></div>
           </div>
 
+          <div class="row mb-3">
+            <label class="col-sm-2 col-form-label">BOX NOW Κύπρου</label>
+            <div class="col-sm-10"><select name="shipping_courier_center_boxnow_cyprus" class="form-select" style="width:auto;">
+              <option value="0"{% if boxnow_cyprus != '1' %} selected{% endif %}>Όχι — στο checkout μόνο για Ελλάδα</option>
+              <option value="1"{% if boxnow_cyprus == '1' %} selected{% endif %}>Ναι — εμφάνιση και σε πελάτες με παράδοση στην Κύπρο</option>
+            </select><div class="form-text">Οι πελάτες διαλέγουν locker από τον χάρτη και χρειάζεται κυπριακό κινητό. Εσύ μπορείς να το επιλέξεις πάντα, στη δημιουργία του voucher.</div></div>
+          </div>
+
+          <legend class="mt-4">🏪 Παραλαβή από κατάστημα (Checkout)</legend>
+          <div class="row mb-3">
+            <label class="col-sm-2 col-form-label">Επιλογή από τον πελάτη</label>
+            <div class="col-sm-10"><select name="shipping_courier_center_station_checkout" class="form-select" style="width:auto;">
+              <option value="0"{% if station_checkout != '1' %} selected{% endif %}>Όχι — το επιλέγεις μόνο εσύ</option>
+              <option value="1"{% if station_checkout == '1' %} selected{% endif %}>Ναι — εμφάνιση και στους πελάτες στο checkout</option>
+            </select><div class="form-text">Ο παραλήπτης παίρνει το δέμα από το κατάστημα Courier Center που εξυπηρετεί τον ΤΚ του (μόνο για παράδοση στην Ελλάδα). Εσύ μπορείς να το επιλέξεις πάντα, στη δημιουργία του voucher.</div></div>
+          </div>
+
           <legend class="mt-4">🚚 Μέθοδοι αποστολής που διαχειρίζεται το plugin</legend>
           <div class="row mb-3">
             <label class="col-sm-2 col-form-label">Διαχειρίσιμες μέθοδοι</label>

@@ -46,6 +46,7 @@
       <div class="cc-return-awb"><strong>↩️ Επιστροφικό ({{ return_label|e }})</strong><br>Return AWB: <strong>{{ shipment.return_awb|e }}</strong></div>
       {% endif %}
     </div>
+    {% if shipment.is_station == '1' %}<p><strong>🏪 Παραλαβή από κατάστημα Courier Center</strong></p>{% endif %}
     {% if shipment.status_desc %}
     <div class="cc-status {{ status_class|e }}">
       <strong>📍 {{ shipment.status_desc|e }}</strong>
@@ -79,12 +80,17 @@
       <small style="color:#888;">ID: {{ locker_id|e }}</small>
     </div>
     <button type="button" class="btn btn-light btn-sm w-100 mb-2" data-cc-action="change-locker">🗺️ Αλλαγή locker</button>
-    <button type="button" class="btn btn-primary btn-sm w-100 mb-2" data-cc-action="create-boxnow" data-locker-id="{{ locker_id|e }}" data-locker-code="{{ locker_code|e }}" data-locker-name="{{ locker_name|e }}"><i class="fa-solid fa-plus"></i> Δημιουργία BOX NOW Voucher</button>
+    <button type="button" class="btn btn-primary btn-sm w-100 mb-2" data-cc-action="create-boxnow" data-locker-id="{{ locker_id|e }}" data-locker-code="{{ locker_code|e }}" data-locker-name="{{ locker_name|e }}" data-locker-country="{{ locker_country|e }}"><i class="fa-solid fa-plus"></i> Δημιουργία BOX NOW Voucher</button>
     <button type="button" class="btn btn-warning btn-sm w-100" data-cc-action="remove-boxnow">↩️ Αφαίρεση BOX NOW</button>
     {% elseif delivery_mode == 'auto' %}
     <div class="cc-locker-box" style="background:#fff8e1; border-color:#ffc107;">
+      {% if delivery_country == 'CY' %}
+      <strong>📦 BOX NOW Κύπρου — λείπει το locker</strong><br>
+      <span style="font-size:12px; color:#7a6000;">Διάλεξε locker από τον χάρτη πριν δημιουργήσεις το voucher.</span>
+      {% else %}
       <strong>📦 BOX NOW — Αυτόματη εύρεση Locker</strong><br>
       <span style="font-size:12px; color:#7a6000;">Κοντινότερο διαθέσιμο BOX NOW Locker</span>
+      {% endif %}
     </div>
     <button type="button" class="btn btn-light btn-sm w-100 mb-2" data-cc-action="change-locker">🗺️ Επιλογή locker από χάρτη</button>
     <button type="button" class="btn btn-primary btn-sm w-100 mb-2" data-cc-action="create-boxnow" data-locker-id="" data-locker-code="" data-locker-name=""><i class="fa-solid fa-plus"></i> Δημιουργία BOX NOW Voucher</button>
@@ -111,14 +117,19 @@
       <label class="cc-row"><input type="radio" name="cc-return" value="mandatory"> <strong>Υποχρεωτικό</strong><small>Ο courier παραλαμβάνει επιστροφικό κατά την παράδοση</small></label>
     </div>
     <div class="cc-form-section">
-      <label class="cc-row"><input type="checkbox" id="cc-boxnow"> <strong>📦 BOX NOW Locker</strong><small>Αυτόματη αναζήτηση ή επιλογή από χάρτη</small></label>
+      <label class="cc-row"><input type="checkbox" id="cc-boxnow"> <strong>📦 BOX NOW Locker</strong><small>{{ (delivery_country == 'CY' ? 'Κύπρος: επιλογή από χάρτη και κυπριακό κινητό' : 'Αυτόματη αναζήτηση ή επιλογή από χάρτη')|e }}</small></label>
       <div id="cc-bn-mode-wrap" style="display:none; margin-left:20px;">
-        <label class="cc-row"><input type="radio" name="cc_bn_mode" value="auto" checked> <strong>Αυτόματη εύρεση</strong><small>Κοντινότερο locker σε ακτίνα 1.5km</small></label>
+        {% if delivery_country != 'CY' %}<label class="cc-row"><input type="radio" name="cc_bn_mode" value="auto" checked> <strong>Αυτόματη εύρεση</strong><small>Κοντινότερο locker σε ακτίνα 1.5km</small></label>{% endif %}
         <label class="cc-row"><input type="radio" name="cc_bn_mode" value="pick"> <strong>Επιλογή από χάρτη</strong></label>
         <div id="cc-bn-picked" class="cc-locker-box" style="display:none;">📦 <span id="cc-bn-picked-name" style="color:#2c6e35;"></span> <a href="#" id="cc-bn-change" style="margin-left:6px;">Αλλαγή</a></div>
         <input type="hidden" id="cc-bn-locker-id" value=""><input type="hidden" id="cc-bn-locker-name" value="">
       </div>
     </div>
+    {% if delivery_country == 'GR' %}
+    <div class="cc-form-section">
+      <label class="cc-row"><input type="checkbox" id="cc-at-station"{% if at_station %} checked{% endif %}> <strong>🏪 Παραλαβή από κατάστημα</strong><small>Ο παραλήπτης το παίρνει από το κατάστημα Courier Center που εξυπηρετεί τον ΤΚ του</small></label>
+    </div>
+    {% endif %}
     <button type="button" class="btn btn-primary btn-sm w-100" data-cc-action="create"><i class="fa-solid fa-plus"></i> Δημιουργία Voucher</button>
     {% endif %}
     <div id="cc-bn-admin-overlay">
@@ -166,6 +177,7 @@
 <script>
 (function () {
   var ORDER_ID = {{ order_id|json_encode }};
+  var BN_COUNTRY = {{ (delivery_country == 'CY' ? 'CY' : 'GR')|json_encode }}; // which BOX NOW map
   var URLS = {{ urls|json_encode }};
   var EXPIRED = 'Η σύνδεση έληξε ή ο server απάντησε με σφάλμα. Κάνε ανανέωση της σελίδας (F5) και ξαναδοκίμασε.';
 
@@ -219,21 +231,24 @@
         var multi = panel.querySelector('#cc-multi-parcel'), ret = panel.querySelector('input[name="cc-return"]:checked');
         var boxnow = panel.querySelector('#cc-boxnow').checked, mode = panel.querySelector('input[name="cc_bn_mode"]:checked');
         var bnPick = boxnow && mode && mode.value === 'pick', lockerId = panel.querySelector('#cc-bn-locker-id').value;
-        if (bnPick && !lockerId) { msg('danger', 'Διάλεξε locker από τον χάρτη ή «Αυτόματη εύρεση».'); return; }
+        if (bnPick && !lockerId) { msg('danger', BN_COUNTRY === 'CY' ? 'Διάλεξε locker από τον χάρτη.' : 'Διάλεξε locker από τον χάρτη ή «Αυτόματη εύρεση».'); return; }
         create({service_type: panel.querySelector('#cc-service-type').value,
           parcel_count: multi && multi.checked ? parseInt(panel.querySelector('#cc-parcel-count').value || '2', 10) : 1,
           return_option: ret ? ret.value : 'none', boxnow: boxnow ? 1 : 0,
-          locker_id: bnPick ? lockerId : '', locker_code: bnPick ? lockerId : '', locker_name: bnPick ? panel.querySelector('#cc-bn-locker-name').value : ''});
+          locker_id: bnPick ? lockerId : '', locker_code: bnPick ? lockerId : '', locker_name: bnPick ? panel.querySelector('#cc-bn-locker-name').value : '',
+          locker_country: bnPick ? BN_COUNTRY : '',
+          at_station: panel.querySelector('#cc-at-station') && panel.querySelector('#cc-at-station').checked ? 1 : 0});
       } else if (action === 'change-locker') {
         bnOpen({select: function (l) {
           b.disabled = true;
-          post(URLS.setLocker, {locker_id: l.id, locker_code: l.id, locker_name: l.name}, function (r) {
+          post(URLS.setLocker, {locker_id: l.id, locker_code: l.id, locker_name: l.name, locker_country: BN_COUNTRY}, function (r) {
             if (r.success) { reload(); } else { b.disabled = false; msg('danger', r.error || 'Σφάλμα αλλαγής locker'); }
           });
         }});
       } else if (action === 'create-boxnow') {
         create({service_type: 'next_day', boxnow: 1, return_option: 'none', parcel_count: 1,
-          locker_id: b.getAttribute('data-locker-id'), locker_code: b.getAttribute('data-locker-code'), locker_name: b.getAttribute('data-locker-name')});
+          locker_id: b.getAttribute('data-locker-id'), locker_code: b.getAttribute('data-locker-code'), locker_name: b.getAttribute('data-locker-name'),
+          locker_country: b.getAttribute('data-locker-country') || ''});
       } else if (action === 'void') {
         if (confirm('Ακύρωση αποστολής;')) post(URLS.void, {}, function (r) { if (r.success) { reload(); } else { msg('danger', r.error || 'Σφάλμα ακύρωσης'); } });
       } else if (action === 'status') {
@@ -265,10 +280,10 @@
       var old = overlay.querySelector('#boxnowmap'), map = document.createElement('div');
       map.id = 'boxnowmap';
       old.parentNode.replaceChild(map, old);
-      Array.prototype.forEach.call(document.querySelectorAll('script[src*="widget-cdn.boxnow.gr"]'), function (s) { s.parentNode.removeChild(s); });
+      Array.prototype.forEach.call(document.querySelectorAll('script[src*="widget-cdn.boxnow."]'), function (s) { s.parentNode.removeChild(s); });
       overlay.classList.add('cc-open');
       var s = document.createElement('script');
-      s.src = 'https://widget-cdn.boxnow.gr/map-widget/client/v5.js';
+      s.src = 'https://widget-cdn.boxnow.' + BN_COUNTRY.toLowerCase() + '/map-widget/client/v5.js';
       s.onload = function () { var a = overlay.querySelector('.boxnow-map-widget-button'); if (a) a.click(); };
       s.onerror = function () { bnClose(); msg('danger', 'Ο χάρτης BOX NOW δεν φόρτωσε. Δοκίμασε ξανά.'); };
       document.head.appendChild(s);
@@ -291,12 +306,20 @@
     }
     function bnPickFromMap() {
       bnOpen({select: bnPicked, cancel: function () {
-        if (!panel.querySelector('#cc-bn-locker-id').value) panel.querySelector('input[name="cc_bn_mode"][value="auto"]').checked = true;
+        if (panel.querySelector('#cc-bn-locker-id').value) return;
+        var auto = panel.querySelector('input[name="cc_bn_mode"][value="auto"]'), pick = panel.querySelector('input[name="cc_bn_mode"][value="pick"]');
+        if (auto) { auto.checked = true; } else { pick.checked = false; } // Κύπρος: χωρίς αυτόματη, ο χάρτης ξανανοίγει με νέο κλικ
       }});
     }
-    var bnBox = panel.querySelector('#cc-boxnow');
+    var bnBox = panel.querySelector('#cc-boxnow'), atStation = panel.querySelector('#cc-at-station');
     if (bnBox && panel.querySelector('#cc-bn-mode-wrap')) {
-      bnBox.addEventListener('change', function () { panel.querySelector('#cc-bn-mode-wrap').style.display = this.checked ? '' : 'none'; });
+      bnBox.addEventListener('change', function () {
+        panel.querySelector('#cc-bn-mode-wrap').style.display = this.checked ? '' : 'none';
+        if (this.checked && atStation) atStation.checked = false;
+      });
+      if (atStation) atStation.addEventListener('change', function () {
+        if (this.checked && bnBox.checked) { bnBox.checked = false; panel.querySelector('#cc-bn-mode-wrap').style.display = 'none'; }
+      });
       Array.prototype.forEach.call(panel.querySelectorAll('input[name="cc_bn_mode"]'), function (r) {
         r.addEventListener('change', function () {
           if (this.value === 'pick') { if (!panel.querySelector('#cc-bn-locker-id').value) bnPickFromMap(); } else { bnPicked(null); }

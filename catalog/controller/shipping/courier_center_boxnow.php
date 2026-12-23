@@ -1,8 +1,11 @@
 <?php
 namespace Opencart\Catalog\Controller\Extension\Couriercenter\Shipping;
 
+require_once DIR_EXTENSION . 'couriercenter/library/oc4/loader.php';
+
 /**
- * BOX NOW checkout widget (storefront).
+ * Delivery choice at checkout (storefront): BOX NOW locker, or pickup from a Courier Center station
+ * (setting station_checkout). One session value (cc_boxnow, delivery_mode pick | auto | station).
  *
  * - widget()      injects the locker-picker into the checkout page
  *                 (event: catalog/view/checkout/checkout/after)
@@ -12,11 +15,16 @@ namespace Opencart\Catalog\Controller\Extension\Couriercenter\Shipping;
  *                 using the same keys the admin order panel already reads.
  */
 class CourierCenterBoxnow extends \Opencart\System\Engine\Controller {
+    use \Opencart\Extension\Couriercenter\Library\Oc4\CCOc4Controller;
 
     const PARTNER_ID = 10853;
+    /** The choice in the order's custom_field; cc_locker_country exists only for a locker outside Greece. */
+    const KEYS = ['cc_delivery_mode', 'cc_locker_id', 'cc_locker_code', 'cc_locker_name', 'cc_locker_country'];
 
     public function widget(string &$route, array &$data, mixed &$output): void {
-        if ((string)$this->config->get('shipping_courier_center_boxnow_enabled') !== '1') {
+        $boxnow_on = (string)$this->config->get('shipping_courier_center_boxnow_enabled') === '1';
+        $station_on = (string)$this->config->get('shipping_courier_center_station_checkout') === '1';
+        if (!$boxnow_on && !$station_on) {
             return;
         }
         // Only on the checkout page output, and never twice.
@@ -28,21 +36,23 @@ class CourierCenterBoxnow extends \Opencart\System\Engine\Controller {
         }
 
         $sel = $this->session->data['cc_boxnow'] ?? [];
-
-        // Which shipping methods show the widget (merchant setting; default CC).
-        $allowed = $this->config->get('shipping_courier_center_boxnow_shipping_methods');
-        if (!is_array($allowed) || empty($allowed)) {
-            $allowed = ['courier_center'];
-        }
+        $station = ($sel['delivery_mode'] ?? '') === 'station';
+        $svc = $this->ccService();
 
         $widget_data = [
             'partner_id'           => self::PARTNER_ID,
             'save_url'             => $this->url->link('extension/couriercenter/shipping/courier_center_boxnow.saveSession', 'language=' . $this->config->get('config_language'), true),
-            'sel_selected'         => !empty($sel['selected']),
-            'sel_mode'             => (string)($sel['delivery_mode'] ?? ''),
+            'sel_selected'         => !empty($sel['selected']) && !$station,
+            'sel_station'          => !empty($sel['selected']) && $station,
+            'sel_mode'             => $station ? '' : (string)($sel['delivery_mode'] ?? ''),
             'sel_locker_id'        => (string)($sel['locker_id'] ?? ''),
             'sel_locker_name'      => (string)($sel['locker_name'] ?? ''),
-            'allowed_shipping_json'=> json_encode(array_values($allowed)),
+            'sel_locker_country'   => (string)($sel['locker_country'] ?? ''),
+            'allowed_shipping_json'=> json_encode($svc->checkoutMethods('boxnow', '')),
+            'boxnow_on'            => $boxnow_on,
+            'boxnow_countries'     => $svc->checkoutOffers('boxnow', 'CY') ? ['', 'GR', 'CY'] : ['', 'GR'],
+            'station_on'           => $station_on,
+            'handled_shipping'     => $svc->handledMethods(),
             'country_json'         => json_encode($this->sessionCountry()),
             'country_url'          => $this->url->link('extension/couriercenter/shipping/courier_center_boxnow.country', 'language=' . $this->config->get('config_language'), true),
             'default_selected'     => ((string)$this->config->get('shipping_courier_center_boxnow_default_selected') === '1'),
@@ -61,7 +71,7 @@ class CourierCenterBoxnow extends \Opencart\System\Engine\Controller {
 
     /**
      * AJAX from the widget: the delivery country of the checkout (ISO, '' = not chosen yet). The widget asks
-     * whenever the shipping methods are (re)drawn, i.e. after the address step: BOX NOW only in Greece (1.1.6).
+     * whenever the shipping methods are (re)drawn, i.e. after the address step: the choices depend on it.
      */
     public function country(): void {
         $this->response->addHeader('Content-Type: application/json');
@@ -95,10 +105,11 @@ class CourierCenterBoxnow extends \Opencart\System\Engine\Controller {
         } else {
             $this->session->data['cc_boxnow'] = [
                 'selected'      => true,
-                'delivery_mode' => in_array($mode, ['auto', 'pick'], true) ? $mode : '',
+                'delivery_mode' => in_array($mode, ['auto', 'pick', 'station'], true) ? $mode : '',
                 'locker_id'     => $locker_id,
                 'locker_code'   => $locker_code !== '' ? $locker_code : $locker_id,
                 'locker_name'   => $locker_name,
+                'locker_country' => (string)($this->request->post['locker_country'] ?? '') === 'CY' ? 'CY' : '',
             ];
         }
         try {
@@ -128,7 +139,7 @@ class CourierCenterBoxnow extends \Opencart\System\Engine\Controller {
         $old = json_decode((string)$q->row['custom_field'], true);
         $old = is_array($old) ? $old : [];
         $custom = $old;
-        foreach (['cc_delivery_mode', 'cc_locker_id', 'cc_locker_code', 'cc_locker_name'] as $k) {
+        foreach (self::KEYS as $k) {
             unset($custom[$k]);
         }
         $sm = json_decode((string)$q->row['shipping_method'], true);
@@ -181,7 +192,6 @@ class CourierCenterBoxnow extends \Opencart\System\Engine\Controller {
         if (!is_array($custom)) {
             $custom = json_decode((string)$custom, true) ?: [];
         }
-        $keys = ['cc_delivery_mode', 'cc_locker_id', 'cc_locker_code', 'cc_locker_name'];
 
         if (str_starts_with((string)($this->request->get['route'] ?? ''), 'api/')) {
             if (isset($custom['cc_delivery_mode'])) {
@@ -192,11 +202,13 @@ class CourierCenterBoxnow extends \Opencart\System\Engine\Controller {
             if (!is_array($old) || !isset($old['cc_delivery_mode'])) {
                 return;
             }
-            foreach ($keys as $k) {
-                $custom[$k] = (string)($old[$k] ?? '');
+            foreach (self::KEYS as $k) {
+                if ($k !== 'cc_locker_country' || !empty($old[$k])) {
+                    $custom[$k] = (string)($old[$k] ?? '');
+                }
             }
         } else {
-            foreach ($keys as $k) {
+            foreach (self::KEYS as $k) {
                 unset($custom[$k]);
             }
             $custom = array_merge($custom, $this->selectionFields($args[1]));
@@ -227,8 +239,8 @@ class CourierCenterBoxnow extends \Opencart\System\Engine\Controller {
         if (!is_array($custom)) {
             $custom = [];
         }
-        $new = array_merge($custom, $fields);
-        if ($new !== $custom) {
+        $new = array_merge(array_diff_key($custom, array_flip(self::KEYS)), $fields);
+        if ($new != $custom) {
             $this->db->query("UPDATE `" . DB_PREFIX . "order` SET `custom_field` = '" . $this->db->escape(json_encode($new)) . "' WHERE `order_id` = '" . $order_id . "'");
         }
     }
@@ -238,32 +250,34 @@ class CourierCenterBoxnow extends \Opencart\System\Engine\Controller {
         unset($this->session->data['cc_boxnow']);
     }
 
-    /** The session's BOX NOW choice as custom_field keys, or [] (none, or a shipping method without BOX NOW). */
+    /** The session's choice as custom_field keys, or [] (none, or not offered for this country / shipping method). */
     private function selectionFields(array $order_data): array {
         $sel = $this->session->data['cc_boxnow'] ?? [];
         if (empty($sel['selected'])) {
             return [];
         }
-        // BOX NOW only in Greece (1.1.6): an order abroad gets no BOX NOW choice ('' = not known yet)
-        if (!in_array($this->sessionCountry(), ['', 'GR'], true)) {
+        $mode = (string)($sel['delivery_mode'] ?? '');
+        $svc = $this->ccService();
+        if (!$svc->checkoutOffers($mode, $this->sessionCountry())) {
             return [];
         }
-        // Only for an order with a shipping method that offers BOX NOW (the choice may be left from another method).
-        $allowed = $this->config->get('shipping_courier_center_boxnow_shipping_methods');
-        $allowed = (is_array($allowed) && $allowed) ? array_map('strval', $allowed) : ['courier_center'];
+        // Only for an order with a shipping method that offers it (the choice may be left from another method).
         $sm = $order_data['shipping_method'] ?? [];
         $code = is_array($sm) ? (string)($sm['code'] ?? '') : (string)($order_data['shipping_code'] ?? '');
-        if (!in_array(explode('.', $code)[0], $allowed, true)) {
+        if (!in_array(explode('.', $code)[0], $svc->checkoutMethods($mode, $code), true)) {
             return [];
+        }
+        if ($mode === 'station') {
+            return ['cc_delivery_mode' => 'station', 'cc_locker_id' => '', 'cc_locker_code' => '', 'cc_locker_name' => ''];
         }
         // Server-side check: "pick" without a locker becomes "auto" (nearest locker), like OpenCart 3.
         $locker_id = trim((string)($sel['locker_id'] ?? ''));
-        $pick = (string)$sel['delivery_mode'] === 'pick' && $locker_id !== '';
+        $pick = $mode === 'pick' && $locker_id !== '';
         return [
             'cc_delivery_mode' => $pick ? 'pick' : 'auto',
             'cc_locker_id'     => $pick ? $locker_id : '',
             'cc_locker_code'   => $pick ? (string)($sel['locker_code'] ?? '') : '',
             'cc_locker_name'   => $pick ? (string)($sel['locker_name'] ?? '') : '',
-        ];
+        ] + ($pick && ($sel['locker_country'] ?? '') === 'CY' ? ['cc_locker_country' => 'CY'] : []);
     }
 }

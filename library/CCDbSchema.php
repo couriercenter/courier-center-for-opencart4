@@ -10,7 +10,7 @@ namespace Opencart\Extension\Couriercenter\Library;
 class CCDbSchema {
 
     /** Bump when a table/column is added: ensureOnce() then re-runs ensure() once. */
-    const VERSION = '4'; // 3: returns origin / notify_customer / Pickup date and window · 4: cc_shipments.picked_up_at
+    const VERSION = '5'; // 3: returns origin / notify_customer / Pickup date and window · 4: cc_shipments.picked_up_at · 5: cc_shipments.is_station
 
     /** The setting row that remembers VERSION (same row in OpenCart 3 and 4). */
     const STATE_CODE = 'courier_center_state';
@@ -28,6 +28,7 @@ class CCDbSchema {
                 'return_option'     => "VARCHAR(16) NOT NULL DEFAULT 'none'",
                 'return_awb'        => "VARCHAR(64) DEFAULT NULL",
                 'is_boxnow'         => "TINYINT(1) NOT NULL DEFAULT 0",
+                'is_station'        => "TINYINT(1) NOT NULL DEFAULT 0",
                 'locker_id'         => "VARCHAR(64) DEFAULT NULL",
                 'locker_code'       => "VARCHAR(64) DEFAULT NULL",
                 'locker_name'       => "VARCHAR(255) DEFAULT NULL",
